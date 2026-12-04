@@ -65,7 +65,7 @@ Deno.serve(async (req) => {
       const p = await chessProfile(c.chess_username);
       const fields = `${p?.location ?? ''} ${p?.name ?? ''}`.toUpperCase();
       if (!fields.includes(c.code)) {
-        return json({ ok: false, error: `Code noch nicht gefunden. Chess.com zeigt im Feld „Ort“ gerade: „${p?.location || 'leer'}“. Speichern und kurz warten, dann erneut prüfen.` });
+        return json({ ok: false, error: `Code noch nicht gefunden. Chess.com zeigt im Feld „Ort“ gerade: „${p?.location || 'leer'}“. Chess.com übernimmt Änderungen mit einigen Minuten Verzögerung – bitte in 1–3 Minuten erneut prüfen.` });
       }
       // Wer das Profil nachweislich kontrolliert, bekommt es – eine frühere Zuordnung wird gelöst.
       await admin.from('profiles').update({ chess_username: null, chess_verified_at: null }).eq('chess_username', c.chess_username).neq('id', user.id);
