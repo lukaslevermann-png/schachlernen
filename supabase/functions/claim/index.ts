@@ -47,9 +47,10 @@ Deno.serve(async (req) => {
     if (body.action === 'start') {
       const raw = body.username;
       const u = String(raw ?? '').normalize('NFKC').replace(/[​-‍⁠﻿\s]/g, '').replace(/^.*chess\.com\/(?:member|players?|profile)\//i, '').replace(/[/?#].*$/, '').replace(/^@/, '').replace(/[‐-―−]/g, '-').toLowerCase();
-      if (!u || u.length > 50) return json({ error: 'Bitte gib deinen Chess.com-Benutzernamen ein.' }, 400);
+      console.log('claim start', JSON.stringify({ raw: String(raw ?? '').slice(0, 80), u }));
+      if (!u || u.length > 50) return json({ error: `Bitte gib deinen Chess.com-Spielernamen ein (empfangen: „${String(raw ?? '').slice(0, 60)}“).` }, 400);
       const p = await chessProfile(u);
-      if (!p) return json({ error: `Kein Chess.com-Konto „${u}“ gefunden.` }, 404);
+      if (!p) return json({ error: `Kein Chess.com-Konto „${u}“ gefunden. Gib bitte deinen Spielernamen ein, nicht die E-Mail-Adresse.` }, 404);
       const code = newCode();
       const { error } = await admin.from('claims').upsert({ user_id: user.id, chess_username: u, code, created_at: new Date().toISOString() });
       if (error) throw error;

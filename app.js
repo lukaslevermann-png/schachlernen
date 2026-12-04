@@ -616,7 +616,7 @@ function viewClaim() {
     <li>Komm zurück und tippe auf <b>Jetzt prüfen</b>.</li></ol>
     ${AU.err ? `<p class="err" role="alert">${esc(AU.err)}</p>` : ''}${AU.msg ? `<p class="ok" role="status">${esc(AU.msg)}</p>` : ''}
     <div class="row"><button class="btn" id="cverify"${AU.busy ? ' disabled' : ''}>${AU.busy ? 'Wird geprüft …' : 'Jetzt prüfen'}</button><button class="btn ghost" id="crestart">Anderes Profil</button></div></div>`
-  : `<form id="clf" class="panel" novalidate><div class="f"><label for="clu">Dein Chess.com-Benutzername</label><input id="clu" type="text" autocapitalize="none" spellcheck="false" autocomplete="off" placeholder="z. B. magnuscarlsen" value="${esc(store.get('user', {}).u || '')}"></div>
+  : `<form id="clf" class="panel" novalidate autocomplete="off"><div class="f"><label for="clu">Dein Spielername auf Chess.com</label><input id="clu" name="chessplayer" type="search" inputmode="text" enterkeyhint="go" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="off" data-1p-ignore data-lpignore="true" placeholder="z. B. Tee_Zucker" value="${esc(store.get('user', {}).u || '')}"></div>
     ${AU.err ? `<p class="err" role="alert">${esc(AU.err)}</p>` : ''}
     <button class="btn" type="submit"${AU.busy ? ' disabled' : ''}>${AU.busy ? 'Bitte warten …' : 'Weiter'}</button></form>`}
   <p class="hint">Angemeldet als ${esc(AU.session.user.email)} · <button type="button" class="linkbtn" id="signout">Abmelden</button></p></section>`;
@@ -696,7 +696,10 @@ document.addEventListener('submit', e => {
     AU.msg = 'Passwort geändert.';
   });
   if (id === 'clf') return authAction(async () => {
-    const r = await claimApi({ action:'start', username:normUser($('#clu').value) });
+    const name = normUser($('#clu').value);
+    if (!name) throw new Error('Bitte gib deinen Spielernamen auf Chess.com ein.');
+    if (name.includes('@') && name.includes('.')) throw new Error(`„${name}“ sieht aus wie eine E-Mail-Adresse. Gib bitte deinen Spielernamen auf Chess.com ein (z. B. Tee_Zucker). Safari füllt das Feld manchmal automatisch aus.`);
+    const r = await claimApi({ action:'start', username:name });
     AU.claim = { chess_username:r.username, code:r.code };
     if (r.takenByOther) AU.msg = 'Hinweis: Dieses Profil ist schon einem anderen Konto zugeordnet. Mit der Bestätigung geht es auf dein Konto über.';
   });
@@ -759,5 +762,10 @@ async function boot() {
   render();
 }
 boot();
-if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  const hadSW = !!navigator.serviceWorker.controller;
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadSW && !reloaded && !SC.running) { reloaded = true; location.reload(); } });
+  navigator.serviceWorker.register('sw.js', { updateViaCache:'none' }).then(r => r.update()).catch(() => {});
+}
 }
