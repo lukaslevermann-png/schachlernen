@@ -616,7 +616,7 @@ function viewClaim() {
     <li>Komm zurück und tippe auf <b>Jetzt prüfen</b>.</li></ol>
     ${AU.err ? `<p class="err" role="alert">${esc(AU.err)}</p>` : ''}${AU.msg ? `<p class="ok" role="status">${esc(AU.msg)}</p>` : ''}
     <div class="row"><button class="btn" id="cverify"${AU.busy ? ' disabled' : ''}>${AU.busy ? 'Wird geprüft …' : 'Jetzt prüfen'}</button><button class="btn ghost" id="crestart">Anderes Profil</button></div></div>`
-  : `<form id="clf" class="panel" novalidate autocomplete="off"><div class="f"><label for="clu">Dein Spielername auf Chess.com</label><input id="clu" name="chessplayer" type="search" inputmode="text" enterkeyhint="go" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="off" data-1p-ignore data-lpignore="true" placeholder="z. B. Tee_Zucker" value="${esc(store.get('user', {}).u || '')}"></div>
+  : `<form id="clf" class="panel" novalidate autocomplete="off"><div class="f"><label for="clu">Dein Spielername auf Chess.com</label><input id="clu" name="chessplayer" type="search" inputmode="text" enterkeyhint="go" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="off" data-1p-ignore data-lpignore="true" placeholder="z. B. Tee_Zucker" value="${esc(AU.lastName || store.get('user', {}).u || '')}"></div>
     ${AU.err ? `<p class="err" role="alert">${esc(AU.err)}</p>` : ''}
     <button class="btn" type="submit"${AU.busy ? ' disabled' : ''}>${AU.busy ? 'Bitte warten …' : 'Weiter'}</button></form>`}
   <p class="hint">Angemeldet als ${esc(AU.session.user.email)} · <button type="button" class="linkbtn" id="signout">Abmelden</button></p></section>`;
@@ -685,24 +685,23 @@ document.addEventListener('submit', e => {
       await afterLogin();
     });
   }
-  if (id === 'rf') return authAction(async () => {
-    const pw = $('#rp').value; if (pw.length < 8) throw new Error('Das Passwort muss mindestens 8 Zeichen lang sein.');
+  if (id === 'rf') { const pw = $('#rp').value; return authAction(async () => {
+    if (pw.length < 8) throw new Error('Das Passwort muss mindestens 8 Zeichen lang sein.');
     const { error } = await SB.auth.updateUser({ password:pw }); if (error) throw new Error(authErr(error));
     AU.recovery = false; history.replaceState(null, '', location.pathname); await afterLogin();
-  });
-  if (id === 'pwf') return authAction(async () => {
-    const pw = $('#np').value; if (pw.length < 8) throw new Error('Das Passwort muss mindestens 8 Zeichen lang sein.');
+  }); }
+  if (id === 'pwf') { const pw = $('#np').value; return authAction(async () => {
+    if (pw.length < 8) throw new Error('Das Passwort muss mindestens 8 Zeichen lang sein.');
     const { error } = await SB.auth.updateUser({ password:pw }); if (error) throw new Error(authErr(error));
     AU.msg = 'Passwort geändert.';
-  });
-  if (id === 'clf') return authAction(async () => {
-    const name = normUser($('#clu').value);
+  }); }
+  if (id === 'clf') { const name = normUser($('#clu').value); AU.lastName = $('#clu').value.trim(); return authAction(async () => {
     if (!name) throw new Error('Bitte gib deinen Spielernamen auf Chess.com ein.');
     if (name.includes('@') && name.includes('.')) throw new Error(`„${name}“ sieht aus wie eine E-Mail-Adresse. Gib bitte deinen Spielernamen auf Chess.com ein (z. B. Tee_Zucker). Safari füllt das Feld manchmal automatisch aus.`);
     const r = await claimApi({ action:'start', username:name });
     AU.claim = { chess_username:r.username, code:r.code };
     if (r.takenByOther) AU.msg = 'Hinweis: Dieses Profil ist schon einem anderen Konto zugeordnet. Mit der Bestätigung geht es auf dein Konto über.';
-  });
+  }); }
 });
 document.addEventListener('click', e => {
   const t = e.target.closest('button,[data-sq]'); if (!t) return;
