@@ -28,8 +28,13 @@ function newCode() {
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
-  if (req.method !== 'POST') return json({ error: 'Nur POST.' }, 405);
+  if (req.method !== 'POST' && !req.url.includes('health=1')) return json({ error: 'Nur POST.' }, 405);
 
+  const url = new URL(req.url);
+  if (url.searchParams.get('health') === '1') {
+    try { const p = await chessProfile('erik'); return json({ chesscom: p ? 'ok' : 'not found' }); }
+    catch (e) { return json({ chesscom: String((e as Error).message) }, 502); }
+  }
   const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
     auth: { persistSession: false },
   });
