@@ -13,8 +13,10 @@ const json = (b: unknown, status = 200) =>
 
 const UA = 'Schachlernen/1.0 (+https://github.com/lukaslevermann-png/schachlernen)';
 async function chessProfile(u: string) {
-  const r = await fetch('https://api.chess.com/pub/player/' + encodeURIComponent(u), {
-    headers: { 'User-Agent': UA, Accept: 'application/json' },
+  // Zeitstempel und no-cache umgehen zwischengespeicherte (veraltete) Antworten.
+  const r = await fetch('https://api.chess.com/pub/player/' + encodeURIComponent(u) + '?t=' + Date.now(), {
+    headers: { 'User-Agent': UA, Accept: 'application/json', 'Cache-Control': 'no-cache', Pragma: 'no-cache' },
+    cache: 'no-store',
   });
   if (r.status === 404 || r.status === 410) return null;
   if (!r.ok) throw new Error('chess.com ' + r.status);
@@ -32,7 +34,7 @@ Deno.serve(async (req) => {
 
   const url = new URL(req.url);
   if (url.searchParams.get('health') === '1') {
-    try { const p = await chessProfile('erik'); return json({ chesscom: p ? 'ok' : 'not found' }); }
+    try { const who = (url.searchParams.get('u') || 'erik').toLowerCase().slice(0, 50); const p = await chessProfile(who); return json({ chesscom: p ? 'ok' : 'not found', location: p?.location ?? null }); }
     catch (e) { return json({ chesscom: String((e as Error).message) }, 502); }
   }
   const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
@@ -64,6 +66,7 @@ Deno.serve(async (req) => {
       if (Date.now() - new Date(c.created_at).getTime() > 24 * 3600e3) return json({ error: 'Der Code ist abgelaufen. Bitte starte neu.' }, 410);
       const p = await chessProfile(c.chess_username);
       const fields = `${p?.location ?? ''} ${p?.name ?? ''}`.toUpperCase();
+      console.log('claim verify', JSON.stringify({ u: c.chess_username, location: p?.location ?? null }));
       if (!fields.includes(c.code)) {
         return json({ ok: false, error: `Code noch nicht gefunden. Chess.com zeigt im Feld „Ort“ gerade: „${p?.location || 'leer'}“. Chess.com übernimmt Änderungen mit einigen Minuten Verzögerung – bitte in 1–3 Minuten erneut prüfen.` });
       }
