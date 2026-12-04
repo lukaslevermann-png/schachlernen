@@ -70,9 +70,10 @@ function compact(g, u) {
     mr:me.rating, or:op.rating, on:op.username, of:o.f, ov:o.v, os:o.s, p:moves.length, m:moves.join(' '),
     k:g.time_class === 'daily' ? [] : clk.filter((_, i) => (i % 2 === 0) === white), b, i:inc };
 }
+const normUser = raw => String(raw ?? '').normalize('NFKC').replace(/[​-‍⁠﻿\s]/g, '').replace(/^.*chess\.com\/(?:member|players?|profile)\//i, '').replace(/[/?#].*$/, '').replace(/^@/, '').replace(/[‐-―−]/g, '-').toLowerCase();
 async function connect(name, months, force) {
-  const u = name.trim().toLowerCase();
-  if (!/^[a-z0-9_-]{2,40}$/.test(u)) { S.error = 'Bitte gib einen gültigen Chess.com-Benutzernamen ein.'; return render(); }
+  const u = normUser(name);
+  if (!u || u.length > 50) { S.error = 'Bitte gib deinen Chess.com-Benutzernamen ein.'; return render(); }
   S.error = null; S.loading = 'Profil wird geladen …'; render();
   try {
     const prof = await getJSON(API + u);
@@ -100,7 +101,7 @@ async function connect(name, months, force) {
     if (!location.hash) location.hash = 'uebersicht';
   } catch (e) {
     S.loading = null;
-    S.error = e.message === 'notfound' ? `Kein Chess.com-Konto mit dem Namen „${name}“ gefunden.` : e.message;
+    S.error = e.message === 'notfound' ? `Kein Chess.com-Konto mit dem Namen „${u}“ gefunden.` : e.message;
   }
   render();
 }
@@ -695,7 +696,7 @@ document.addEventListener('submit', e => {
     AU.msg = 'Passwort geändert.';
   });
   if (id === 'clf') return authAction(async () => {
-    const r = await claimApi({ action:'start', username:$('#clu').value });
+    const r = await claimApi({ action:'start', username:normUser($('#clu').value) });
     AU.claim = { chess_username:r.username, code:r.code };
     if (r.takenByOther) AU.msg = 'Hinweis: Dieses Profil ist schon einem anderen Konto zugeordnet. Mit der Bestätigung geht es auf dein Konto über.';
   });

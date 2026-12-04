@@ -40,8 +40,9 @@ Deno.serve(async (req) => {
   const body = await req.json().catch(() => ({}));
   try {
     if (body.action === 'start') {
-      const u = String(body.username ?? '').trim().toLowerCase();
-      if (!/^[a-z0-9_-]{2,40}$/.test(u)) return json({ error: 'Bitte gib einen gültigen Chess.com-Benutzernamen ein.' }, 400);
+      const raw = body.username;
+      const u = String(raw ?? '').normalize('NFKC').replace(/[​-‍⁠﻿\s]/g, '').replace(/^.*chess\.com\/(?:member|players?|profile)\//i, '').replace(/[/?#].*$/, '').replace(/^@/, '').replace(/[‐-―−]/g, '-').toLowerCase();
+      if (!u || u.length > 50) return json({ error: 'Bitte gib deinen Chess.com-Benutzernamen ein.' }, 400);
       const p = await chessProfile(u);
       if (!p) return json({ error: `Kein Chess.com-Konto „${u}“ gefunden.` }, 404);
       const code = newCode();
