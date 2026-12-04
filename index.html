@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Schachlernen</title>
+<meta name="description" content="Analysiert deine Chess.com-Partien, zeigt deine größten Schwachstellen und erstellt einen Trainingsplan.">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#151310" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Schachlernen">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;700;800&display=swap">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="#uebersicht" aria-label="Schachlernen Startseite">
+    <svg viewBox="0 0 32 32" width="28" height="28" aria-hidden="true"><rect width="32" height="32" rx="7" fill="var(--wood)"/><path d="M0 16h16V0h0M16 32V16h16" fill="none"/><rect x="0" y="0" width="16" height="16" rx="7" fill="var(--wood-l)" opacity=".25"/><rect x="16" y="16" width="16" height="16" rx="7" fill="var(--wood-l)" opacity=".25"/><circle cx="16" cy="10" r="4" fill="#fff"/><path d="M12.5 15h7l1.6 8h-10.2z" fill="#fff"/><rect x="9.5" y="23" width="13" height="3.4" rx="1.2" fill="#fff"/></svg>
+    <span>Schachlernen</span>
+  </a>
+  <nav id="nav" aria-label="Bereiche">
+    <a href="#uebersicht" data-tab="uebersicht"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 13h6V4H4zm0 7h6v-4H4zm10 0h6v-9h-6zm0-16v4h6V4z"/></svg><span>Übersicht</span></a>
+    <a href="#schwaechen" data-tab="schwaechen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2 20h20zm-1 6h2v5h-2zm0 7h2v2h-2z"/></svg><span>Schwächen</span></a>
+    <a href="#training" data-tab="training"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h18v18H3zm2 2v6h6V5zm8 8v6h6v-6z"/></svg><span>Training</span></a>
+    <a href="#fortschritt" data-tab="fortschritt"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20h18v-2H3zm2-4 5-5 4 4 7-7-1.4-1.4-5.6 5.6-4-4L3.6 14.6z"/></svg><span>Fortschritt</span></a>
+  </nav>
+  <div id="who"></div>
+</header>
+<main id="main"><p class="hint pad">Schachlernen wird geladen …</p></main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
