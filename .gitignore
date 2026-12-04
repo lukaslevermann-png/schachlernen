@@ -1,2 +1,5 @@
 .claude/
 .DS_Store
+supabase/.temp/
+supabase/.branches/
+supabase/.env

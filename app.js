@@ -6,9 +6,10 @@ const SF_URL = 'https://cdnjs.cloudflare.com/ajax/libs/stockfish.js/10.0.2/stock
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const pct = x => x == null || isNaN(x) ? '–' : Math.round(x * 100) + ' %';
+let onStore = () => {};
 const store = {
   get(k, d) { try { const v = localStorage.getItem('sl:' + k); return v ? JSON.parse(v) : d; } catch { return d; } },
-  set(k, v) { try { localStorage.setItem('sl:' + k, JSON.stringify(v)); return true; } catch { return false; } },
+  set(k, v) { try { localStorage.setItem('sl:' + k, JSON.stringify(v)); onStore(k); return true; } catch { return false; } },
   del(k) { try { localStorage.removeItem('sl:' + k); } catch {} }
 };
 const DRAWS = new Set(['agreed','repetition','stalemate','insufficient','50move','timevsinsufficient']);
@@ -262,7 +263,7 @@ function viewConnect() {
     <div class="f"><label for="cm">Zeitraum</label><select id="cm">${[3, 6, 12].map(n => `<option value="${n}"${(last?.months || 6) === n ? ' selected' : ''}>Letzte ${n} Monate</option>`).join('')}</select></div>
     ${S.error ? `<p class="err" role="alert">${esc(S.error)}</p>` : ''}
     <button class="btn" type="submit">Verbinden und analysieren</button>
-    <p class="hint">Kein Passwort nötig: Die App nutzt nur die öffentliche Chess.com-API. Deine Daten bleiben auf diesem Gerät.</p>
+    <p class="hint">Ohne Konto bleiben deine Daten nur auf diesem Gerät.</p>
   </form></section>`;
 }
 function viewOverview(G, A, W) {
@@ -528,37 +529,202 @@ function viewProgress(G, A) {
     <p class="hint" style="margin-top:12px">Tipp: Wiederhole den Fehler-Scan alle zwei Wochen. Sinkt die Zahl grober Fehler pro Partie, wirkt dein Training.</p></div></div></div>`;
 }
 
+/* ---------- Konto: Login, Chess.com-Profil beanspruchen, Abgleich ---------- */
+const SB = window.supabase && window.SL_CONFIG ? window.supabase.createClient(SL_CONFIG.url, SL_CONFIG.key, { auth:{ persistSession:true, autoRefreshToken:true, detectSessionInUrl:true } }) : null;
+const AU = { session:null, profile:null, claim:null, mode:'login', msg:'', err:'', busy:false, recovery:false, guest:store.get('guest', false), ready:!SB, del:false };
+const uid = () => AU.session && AU.session.user.id;
+let syncT = null, pulling = false;
+const syncKey = k => k === 'user' || k.startsWith('scan:') || k.startsWith('plan:');
+onStore = k => { if (uid() && !pulling && syncKey(k)) { clearTimeout(syncT); syncT = setTimeout(pushData, 1500); } };
+function collect() {
+  const d = {};
+  try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k.startsWith('sl:') && syncKey(k.slice(3))) d[k.slice(3)] = JSON.parse(localStorage.getItem(k)); } } catch {}
+  return d;
+}
+async function pushData() { if (uid()) await SB.from('user_data').upsert({ user_id:uid(), data:collect(), updated_at:new Date().toISOString() }); }
+async function pullData() {
+  const { data } = await SB.from('user_data').select('data').eq('user_id', uid()).maybeSingle();
+  if (!data || !data.data) return pushData();
+  pulling = true; for (const [k, v] of Object.entries(data.data)) store.set(k, v); pulling = false;
+}
+function clearLocal() {
+  try { for (const k of Object.keys(localStorage)) if (k.startsWith('sl:')) localStorage.removeItem(k); } catch {}
+}
+async function claimApi(body) {
+  const { data, error } = await SB.functions.invoke('claim', { body });
+  if (error) { let m = 'Der Server ist gerade nicht erreichbar.'; try { m = (await error.context.json()).error || m; } catch {} throw new Error(m); }
+  return data;
+}
+async function afterLogin() {
+  AU.err = ''; AU.msg = '';
+  const [{ data:p }, { data:c }] = await Promise.all([
+    SB.from('profiles').select('chess_username,chess_verified_at').eq('id', uid()).maybeSingle(),
+    SB.from('claims').select('chess_username,code,created_at').eq('user_id', uid()).maybeSingle()]);
+  AU.profile = p || {}; AU.claim = c || null;
+  await pullData().catch(() => {});
+  AU.ready = true;
+  if (AU.profile.chess_username) {
+    const last = store.get('user', {});
+    S.tc = last.tc || 'all';
+    return connect(AU.profile.chess_username, last.months || 6, false);
+  }
+  render();
+}
+async function authAction(fn) {
+  AU.busy = true; AU.err = ''; AU.msg = ''; render();
+  try { await fn(); } catch (e) { AU.err = e.message || String(e); }
+  AU.busy = false; render();
+}
+const authErr = e => {
+  const m = (e && e.message) || '';
+  if (/invalid login/i.test(m)) return 'E-Mail oder Passwort ist falsch.';
+  if (/already registered|already exists/i.test(m)) return 'Für diese E-Mail gibt es schon ein Konto. Bitte melde dich an.';
+  if (/at least|password should/i.test(m)) return 'Das Passwort muss mindestens 8 Zeichen lang sein.';
+  if (/rate limit|too many/i.test(m)) return 'Zu viele Versuche. Bitte warte kurz.';
+  if (/invalid.*email|email.*invalid/i.test(m)) return 'Bitte gib eine gültige E-Mail-Adresse ein.';
+  return m || 'Unbekannter Fehler.';
+};
+
+function viewAuth() {
+  const reg = AU.mode === 'register', forgot = AU.mode === 'forgot';
+  return `<section class="connect"><div class="hero"><h1>Finde heraus, was dich beim Schach wirklich Punkte kostet.</h1>
+  <p class="lead">Melde dich an, verbinde dein Chess.com-Profil und trainiere auf iPhone, iPad und Mac mit denselben Daten.</p></div>
+  <form id="af" class="panel" novalidate>
+    ${forgot ? '' : `<div class="chips" role="group" aria-label="Anmelden oder registrieren"><button type="button" class="chip" data-mode="login" aria-pressed="${!reg}">Anmelden</button><button type="button" class="chip" data-mode="register" aria-pressed="${reg}">Konto erstellen</button></div>`}
+    ${forgot ? '<h2>Passwort zurücksetzen</h2><p class="hint">Wir schicken dir einen Link, mit dem du ein neues Passwort festlegst.</p>' : ''}
+    <div class="f"><label for="ae">E-Mail</label><input id="ae" type="email" autocomplete="email" autocapitalize="none" spellcheck="false" required></div>
+    ${forgot ? '' : `<div class="f"><label for="ap">Passwort</label><input id="ap" type="password" autocomplete="${reg ? 'new-password' : 'current-password'}" minlength="8" required>${reg ? '<span class="hint">Mindestens 8 Zeichen.</span>' : ''}</div>`}
+    ${AU.err ? `<p class="err" role="alert">${esc(AU.err)}</p>` : ''}${AU.msg ? `<p class="ok" role="status">${esc(AU.msg)}</p>` : ''}
+    <button class="btn" type="submit"${AU.busy ? ' disabled' : ''}>${AU.busy ? 'Bitte warten …' : forgot ? 'Link senden' : reg ? 'Konto erstellen' : 'Anmelden'}</button>
+    <div class="row sp">${forgot ? '<button type="button" class="linkbtn" data-mode="login">Zurück zur Anmeldung</button>' : '<button type="button" class="linkbtn" data-mode="forgot">Passwort vergessen?</button>'}<button type="button" class="linkbtn" id="guest">Ohne Konto ausprobieren</button></div>
+  </form></section>`;
+}
+function viewRecovery() {
+  return `<section class="connect"><div class="hero"><h1>Neues Passwort festlegen</h1></div>
+  <form id="rf" class="panel" novalidate><div class="f"><label for="rp">Neues Passwort</label><input id="rp" type="password" autocomplete="new-password" minlength="8" required><span class="hint">Mindestens 8 Zeichen.</span></div>
+  ${AU.err ? `<p class="err" role="alert">${esc(AU.err)}</p>` : ''}<button class="btn" type="submit"${AU.busy ? ' disabled' : ''}>Passwort speichern</button></form></section>`;
+}
+function viewClaim() {
+  const c = AU.claim;
+  return `<section class="connect" style="max-width:640px"><div class="hero"><h1>Beanspruche dein Chess.com-Profil</h1>
+  <p class="lead">Damit nur du deine Analyse unter deinem Namen führst, bestätigst du einmalig, dass dir das Chess.com-Profil gehört.</p></div>
+  ${c ? `<div class="panel stack"><p>Profil: <b>${esc(c.chess_username)}</b></p>
+    <div class="codebox"><span>Dein Bestätigungscode</span><b id="ccode">${esc(c.code)}</b><button type="button" class="btn ghost sm" id="ccopy">Kopieren</button></div>
+    <ol class="steps"><li>Öffne auf Chess.com <a href="https://www.chess.com/settings" target="_blank" rel="noopener">Einstellungen → Profil ↗</a>.</li>
+    <li>Trage den Code in das Feld <b>„Ort“</b> (Location) ein und speichere. Du kannst ihn nach der Bestätigung wieder löschen.</li>
+    <li>Komm zurück und tippe auf <b>Jetzt prüfen</b>.</li></ol>
+    ${AU.err ? `<p class="err" role="alert">${esc(AU.err)}</p>` : ''}${AU.msg ? `<p class="ok" role="status">${esc(AU.msg)}</p>` : ''}
+    <div class="row"><button class="btn" id="cverify"${AU.busy ? ' disabled' : ''}>${AU.busy ? 'Wird geprüft …' : 'Jetzt prüfen'}</button><button class="btn ghost" id="crestart">Anderes Profil</button></div></div>`
+  : `<form id="clf" class="panel" novalidate><div class="f"><label for="clu">Dein Chess.com-Benutzername</label><input id="clu" type="text" autocapitalize="none" spellcheck="false" autocomplete="off" placeholder="z. B. magnuscarlsen" value="${esc(store.get('user', {}).u || '')}"></div>
+    ${AU.err ? `<p class="err" role="alert">${esc(AU.err)}</p>` : ''}
+    <button class="btn" type="submit"${AU.busy ? ' disabled' : ''}>${AU.busy ? 'Bitte warten …' : 'Weiter'}</button></form>`}
+  <p class="hint">Angemeldet als ${esc(AU.session.user.email)} · <button type="button" class="linkbtn" id="signout">Abmelden</button></p></section>`;
+}
+function viewAccount() {
+  const p = AU.profile || {};
+  return `<section class="hero"><h1>Dein Konto</h1></section><div class="grid2">
+  <div class="panel stack"><h2>Anmeldung</h2><p>${esc(AU.session.user.email)}</p>
+    <form id="pwf" class="stack" novalidate><div class="f"><label for="np">Neues Passwort</label><input id="np" type="password" autocomplete="new-password" minlength="8"></div><button class="btn ghost" type="submit">Passwort ändern</button></form>
+    <button class="btn" id="signout">Abmelden</button></div>
+  <div class="panel stack"><h2>Chess.com-Profil</h2>
+    ${p.chess_username ? `<p><b>${esc(p.chess_username)}</b> <span class="tag g">bestätigt</span></p><p class="hint">Bestätigt am ${new Date(p.chess_verified_at).toLocaleDateString('de-DE')}. Deine Trainingsdaten werden mit deinem Konto auf allen Geräten abgeglichen.</p>
+    <button class="btn ghost" id="release">Profil-Zuordnung lösen</button>` : '<p>Noch kein Profil bestätigt.</p>'}
+    <h3 style="margin-top:12px">Konto löschen</h3><p class="hint">Löscht dein Konto und alle gespeicherten Trainingsdaten endgültig.</p>
+    ${AU.del ? '<div class="row"><button class="btn danger" id="delyes">Ja, endgültig löschen</button><button class="btn ghost" id="delno">Abbrechen</button></div>' : '<button class="btn ghost" id="delask">Konto löschen …</button>'}
+    ${AU.err ? `<p class="err" role="alert">${esc(AU.err)}</p>` : ''}${AU.msg ? `<p class="ok" role="status">${esc(AU.msg)}</p>` : ''}</div></div>`;
+}
+function guestBanner() {
+  return SB ? `<p class="hint" style="margin-top:12px">Du nutzt die App ohne Konto. <button type="button" class="linkbtn" id="toauth">Anmelden</button>, um dein Profil zu beanspruchen und Daten zwischen Geräten abzugleichen.</p>` : '';
+}
+
 /* ---------- main render ---------- */
 function render() {
   const main = $('#main');
   ro.disconnect();
+  const hash = location.hash.slice(1);
+  if (!AU.ready) { main.innerHTML = '<p class="hint pad">Anmeldung wird geprüft …</p>'; return; }
   document.body.classList.toggle('nouser', !S.user);
+  const who = $('#who');
+  if (SB && AU.recovery) { who.innerHTML = ''; main.innerHTML = viewRecovery(); return; }
+  if (SB && !AU.session && !AU.guest) { who.innerHTML = ''; main.innerHTML = viewAuth(); return; }
   if (S.loading) { main.innerHTML = `<section class="connect"><h2>${esc(S.loading)}</h2><div class="progress"><i style="width:60%"></i></div><p class="hint">Chess.com erlaubt nur eine Anfrage nach der anderen – das kann kurz dauern.</p></section>`; return; }
-  if (!S.user) { main.innerHTML = viewConnect(); return; }
-  const tab = TABS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'uebersicht';
-  for (const a of document.querySelectorAll('#nav a')) a.toggleAttribute('aria-current', a.dataset.tab === tab), a.dataset.tab === tab && a.setAttribute('aria-current', 'page');
-  $('#who').innerHTML = `<button class="btn ghost sm" id="refresh" title="Partien neu laden">Aktualisieren</button><button class="btn ghost sm" id="logout" title="Anderes Konto">${esc(S.prof.name)} ✕</button>`;
+  who.innerHTML = AU.session
+    ? `${S.user ? '<button class="btn ghost sm" id="refresh" title="Partien neu laden">Aktualisieren</button>' : ''}<a class="btn ghost sm" href="#konto" title="Dein Konto">${esc(AU.profile && AU.profile.chess_username || 'Konto')}${AU.profile && AU.profile.chess_username ? ' ✓' : ''}</a>`
+    : S.user ? `<button class="btn ghost sm" id="refresh" title="Partien neu laden">Aktualisieren</button><button class="btn ghost sm" id="logout" title="Anderes Profil">${esc(S.prof.name)} ✕</button>` : '';
+  if (AU.session && hash === 'konto') { main.innerHTML = viewAccount(); return; }
+  if (AU.session && !(AU.profile && AU.profile.chess_username)) { main.innerHTML = viewClaim(); return; }
+  if (!S.user) { main.innerHTML = viewConnect() + guestBanner(); return; }
+  const tab = TABS.includes(hash) ? hash : 'uebersicht';
+  for (const a of document.querySelectorAll('#nav a')) { if (a.dataset.tab === tab) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); }
   const G = games(), A = analyze(G), W = weaknesses(A);
-  if (!G.length) { main.innerHTML = `<section class="hero"><h1>Keine Partien gefunden</h1><p class="lead">Im gewählten Zeitraum gibt es keine Standardschach-Partien. Wähle beim Verbinden einen längeren Zeitraum.</p>${tcChips()}</section>`; return; }
+  if (!G.length) { main.innerHTML = `<section class="hero"><h1>Keine Partien gefunden</h1><p class="lead">Im gewählten Zeitraum gibt es keine Standardschach-Partien.</p>${tcChips()}</section>`; return; }
   main.innerHTML = tab === 'schwaechen' ? viewWeak(G, A, W) : tab === 'training' ? viewTraining(G, A, W) : tab === 'fortschritt' ? viewProgress(G, A) : viewOverview(G, A, W);
   for (const f of main.querySelectorAll('.fig')) ro.observe(f);
   paintBoard();
   if (tab === 'training' && PZ.src === 'daily' && !PZ.daily && !PZ.dailyBusy) loadDaily();
 }
+function resetGame() { S.user = null; S.games = []; SC.data = null; PZ.list = []; PZ.ch = null; }
 
 /* ---------- events ---------- */
 document.addEventListener('submit', e => {
-  if (e.target.id !== 'cf') return;
-  e.preventDefault(); connect($('#cu').value, +$('#cm').value, false);
+  const id = e.target.id; if (!['cf', 'af', 'rf', 'clf', 'pwf'].includes(id)) return;
+  e.preventDefault();
+  if (id === 'cf') return connect($('#cu').value, +$('#cm').value, false);
+  if (id === 'af') {
+    const email = $('#ae').value.trim(), pw = $('#ap') ? $('#ap').value : '';
+    if (!email) { AU.err = 'Bitte gib deine E-Mail-Adresse ein.'; return render(); }
+    return authAction(async () => {
+      const here = location.origin + location.pathname;
+      if (AU.mode === 'forgot') { const { error } = await SB.auth.resetPasswordForEmail(email, { redirectTo:here }); if (error) throw new Error(authErr(error)); AU.msg = 'Wenn ein Konto existiert, ist der Link unterwegs. Schau in dein Postfach.'; return; }
+      if (pw.length < 8) throw new Error('Das Passwort muss mindestens 8 Zeichen lang sein.');
+      const { data, error } = AU.mode === 'register' ? await SB.auth.signUp({ email, password:pw, options:{ emailRedirectTo:here } }) : await SB.auth.signInWithPassword({ email, password:pw });
+      if (error) throw new Error(authErr(error));
+      if (!data.session) { AU.msg = 'Fast fertig: Bitte bestätige deine E-Mail-Adresse über den Link in der Mail.'; return; }
+      AU.session = data.session; AU.guest = false; store.del('guest'); resetGame(); clearLocal();
+      await afterLogin();
+    });
+  }
+  if (id === 'rf') return authAction(async () => {
+    const pw = $('#rp').value; if (pw.length < 8) throw new Error('Das Passwort muss mindestens 8 Zeichen lang sein.');
+    const { error } = await SB.auth.updateUser({ password:pw }); if (error) throw new Error(authErr(error));
+    AU.recovery = false; history.replaceState(null, '', location.pathname); await afterLogin();
+  });
+  if (id === 'pwf') return authAction(async () => {
+    const pw = $('#np').value; if (pw.length < 8) throw new Error('Das Passwort muss mindestens 8 Zeichen lang sein.');
+    const { error } = await SB.auth.updateUser({ password:pw }); if (error) throw new Error(authErr(error));
+    AU.msg = 'Passwort geändert.';
+  });
+  if (id === 'clf') return authAction(async () => {
+    const r = await claimApi({ action:'start', username:$('#clu').value });
+    AU.claim = { chess_username:r.username, code:r.code };
+    if (r.takenByOther) AU.msg = 'Hinweis: Dieses Profil ist schon einem anderen Konto zugeordnet. Mit der Bestätigung geht es auf dein Konto über.';
+  });
 });
 document.addEventListener('click', e => {
   const t = e.target.closest('button,[data-sq]'); if (!t) return;
   if (t.dataset.sq) return boardClick(e);
+  if (t.dataset.mode) { AU.mode = t.dataset.mode; AU.err = ''; AU.msg = ''; return render(); }
   if (t.dataset.tc) { S.tc = t.dataset.tc; const u = store.get('user', {}); u.tc = S.tc; store.set('user', u); PZ.list = []; return render(); }
   if (t.dataset.src) { PZ.src = t.dataset.src; PZ.list = []; PZ.idx = 0; PZ.status = ''; return render(); }
   switch (t.id) {
     case 'refresh': return connect(S.user, S.months, false);
-    case 'logout': S.user = null; S.games = []; SC.data = null; PZ.list = []; store.del('user'); location.hash = ''; return render();
+    case 'logout': resetGame(); store.del('user'); location.hash = ''; return render();
+    case 'guest': AU.guest = true; store.set('guest', true); AU.err = ''; return render();
+    case 'toauth': AU.guest = false; store.del('guest'); resetGame(); store.del('user'); return render();
+    case 'signout': return authAction(async () => { clearTimeout(syncT); await pushData().catch(() => {}); await SB.auth.signOut(); AU.session = null; AU.profile = null; AU.claim = null; resetGame(); clearLocal(); location.hash = ''; });
+    case 'cverify': return authAction(async () => {
+      const r = await claimApi({ action:'verify' });
+      if (!r.ok) throw new Error(r.error);
+      AU.profile = { chess_username:r.username, chess_verified_at:new Date().toISOString() }; AU.claim = null;
+      const last = store.get('user', {}); location.hash = 'uebersicht';
+      await connect(r.username, last.months || 6, false);
+    });
+    case 'crestart': AU.claim = null; AU.err = ''; AU.msg = ''; return render();
+    case 'ccopy': navigator.clipboard && navigator.clipboard.writeText(AU.claim.code).then(() => { t.textContent = 'Kopiert'; }, () => {}); return;
+    case 'release': return authAction(async () => { await claimApi({ action:'release' }); AU.profile = {}; resetGame(); location.hash = ''; });
+    case 'delask': AU.del = true; return render();
+    case 'delno': AU.del = false; return render();
+    case 'delyes': return authAction(async () => { await claimApi({ action:'delete' }); await SB.auth.signOut().catch(() => {}); AU.session = null; AU.profile = null; AU.del = false; resetGame(); clearLocal(); location.hash = ''; });
     case 'scango': return runScan(+$('#scann').value);
     case 'scanstop': SC.cancel = true; SC.msg = 'Wird abgebrochen …'; return paintScan();
     case 'pznext': if (PZ.src === 'daily') return loadDaily(); loadPuzzle(PZ.idx + 1); return render();
@@ -571,12 +737,26 @@ document.addEventListener('change', e => {
   d[id] = e.target.checked; store.set(k, d); e.target.closest('.task').classList.toggle('done', e.target.checked);
 });
 addEventListener('hashchange', render);
+addEventListener('pagehide', () => { if (syncT) { clearTimeout(syncT); pushData(); } });
 
 /* ---------- boot ---------- */
-if (typeof Chess === 'undefined') { $('#main').innerHTML = '<p class="err pad">Die Schach-Bibliothek konnte nicht geladen werden. Bitte prüfe deine Internetverbindung und lade neu.</p>'; }
-else {
+async function boot() {
+  if (typeof Chess === 'undefined') { $('#main').innerHTML = '<p class="err pad">Die Schach-Bibliothek konnte nicht geladen werden. Bitte prüfe deine Internetverbindung und lade neu.</p>'; return; }
+  if (SB) {
+    const isRecovery = /type=recovery/.test(location.hash);
+    SB.auth.onAuthStateChange((ev, session) => {
+      AU.session = session;
+      if (ev === 'PASSWORD_RECOVERY') { AU.recovery = true; AU.ready = true; render(); }
+    });
+    try { const { data } = await SB.auth.getSession(); AU.session = data.session; } catch {}
+    if (isRecovery || AU.recovery) { AU.recovery = true; AU.ready = true; return render(); }
+    if (AU.session) { try { return await afterLogin(); } catch { AU.ready = true; } }
+    AU.ready = true;
+  }
   const last = store.get('user', null);
-  if (last && last.u) { S.tc = last.tc || 'all'; connect(last.u, last.months || 6, false); } else render();
+  if ((!SB || AU.guest) && last && last.u) { S.tc = last.tc || 'all'; return connect(last.u, last.months || 6, false); }
+  render();
 }
+boot();
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 }

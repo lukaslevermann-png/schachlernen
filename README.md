@@ -30,3 +30,12 @@ Jeder statische Hoster mit HTTPS funktioniert, zum Beispiel GitHub Pages, Netlif
 
 - **iPhone / iPad**: Seite in Safari öffnen → Teilen → „Zum Home-Bildschirm“.
 - **Mac**: Seite in Safari öffnen → Menü Ablage → „Zum Dock hinzufügen“.
+
+## Konten und Profil-Bestätigung (Supabase)
+
+- Anmeldung mit E-Mail und Passwort über Supabase Auth (Projekt `luwmdxpdmmkutaaksibi`, Frankfurt). Ohne Konto funktioniert die App weiter, die Daten bleiben dann nur lokal.
+- **Profil beanspruchen**: Die App erzeugt einen Code (`SL-XXXXXX`). Den trägst du in deinem Chess.com-Profil ins Feld „Ort“ ein. Die Edge Function `claim` prüft das öffentliche Profil serverseitig und ordnet das Profil deinem Konto zu. Ein Chess.com-Profil gehört höchstens einem Konto. Wer es nachweislich kontrolliert, übernimmt es.
+- **Abgleich**: Fehler-Scan, Aufgabenfortschritt, Wochenplan und Einstellungen liegen in `user_data` und sind auf allen Geräten gleich.
+- Zugriff: Row Level Security, jedes Konto sieht nur die eigenen Zeilen. `chess_username` setzt nur die Edge Function.
+- Dateien: `config.js` (öffentliche URL und Publishable Key), `supabase/migrations/` (Schema), `supabase/functions/claim/` (Prüfung, Lösen der Zuordnung, Konto löschen), `supabase/config.toml` (Auth-Einstellungen).
+- Das Datenbank-Passwort liegt im macOS-Schlüsselbund unter „Supabase DB schachlernen“.

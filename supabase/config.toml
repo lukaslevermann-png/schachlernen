@@ -1,0 +1,15 @@
+project_id = "luwmdxpdmmkutaaksibi"
+
+[auth]
+site_url = "https://lukaslevermann-png.github.io/schachlernen/"
+additional_redirect_urls = ["https://lukaslevermann-png.github.io/schachlernen/", "http://localhost:8765/"]
+enable_signup = true
+minimum_password_length = 8
+
+[auth.email]
+enable_signup = true
+enable_confirmations = false
+secure_password_change = false
+
+[functions.claim]
+verify_jwt = false

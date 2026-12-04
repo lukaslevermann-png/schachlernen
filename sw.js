@@ -1,12 +1,12 @@
 /* Offline-Cache für die App-Hülle. Chess.com-Daten werden immer frisch geladen. */
-const V = 'schachlernen-v1';
-const SHELL = ['./', './index.html', './app.css', './app.js', './manifest.webmanifest', './icon-180.png', './icon-192.png', './icon-512.png'];
+const V = 'schachlernen-v2';
+const SHELL = ['./', './index.html', './app.css', './app.js', './config.js', './manifest.webmanifest', './icon-180.png', './icon-192.png', './icon-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(V).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== V).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', e => {
   const u = new URL(e.request.url);
-  if (e.request.method !== 'GET' || u.hostname === 'api.chess.com') return;
-  const ok = u.origin === location.origin || ['cdnjs.cloudflare.com', 'fonts.googleapis.com', 'fonts.gstatic.com'].includes(u.hostname);
+  if (e.request.method !== 'GET' || u.hostname === 'api.chess.com' || u.hostname.endsWith('.supabase.co')) return;
+  const ok = u.origin === location.origin || ['cdnjs.cloudflare.com', 'cdn.jsdelivr.net', 'fonts.googleapis.com', 'fonts.gstatic.com'].includes(u.hostname);
   if (!ok) return;
   e.respondWith(caches.open(V).then(async c => {
     const hit = await c.match(e.request);
